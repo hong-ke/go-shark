@@ -1,0 +1,894 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="light">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Go-Shark - HTTP/HTTPS 流量分析器</title>
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="alternate icon" href="/favicon.ico">
+<link rel="apple-touch-icon" href="/favicon.svg">
+<style>
+:root {
+  --bg-primary: #1a1b26;
+  --bg-secondary: #24283b;
+  --bg-tertiary: #292e42;
+  --bg-hover: #343b58;
+  --text-primary: #c0caf5;
+  --text-secondary: #a9b1d6;
+  --text-muted: #565f89;
+  --border: #3b4261;
+  --accent: #7aa2f7;
+  --accent-hover: #89b4fa;
+  --success: #9ece6a;
+  --warning: #e0af68;
+  --error: #f7768e;
+  --info: #7dcfff;
+  --font-mono: 'SF Mono', 'Cascadia Code', 'Fira Code', 'JetBrains Mono', monospace;
+  --font-sans: -apple-system, BlinkMacSystemFont, 'Segoe UI', system-ui, sans-serif;
+  --radius: 6px;
+  --shadow: 0 2px 8px rgba(0,0,0,0.3);
+}
+
+[data-theme="light"] {
+  --bg-primary: #f8f9fa;
+  --bg-secondary: #ffffff;
+  --bg-tertiary: #e9ecef;
+  --bg-hover: #dee2e6;
+  --text-primary: #212529;
+  --text-secondary: #495057;
+  --text-muted: #868e96;
+  --border: #dee2e6;
+  --shadow: 0 2px 8px rgba(0,0,0,0.1);
+}
+
+* { margin: 0; padding: 0; box-sizing: border-box; }
+body {
+  font-family: var(--font-sans);
+  background: var(--bg-primary);
+  color: var(--text-primary);
+  height: 100vh;
+  overflow: hidden;
+}
+
+.app { display: flex; flex-direction: column; height: 100vh; }
+
+/* Header */
+.header {
+  display: flex; align-items: center; justify-content: space-between;
+  padding: 8px 16px; background: var(--bg-secondary);
+  border-bottom: 1px solid var(--border); height: 48px; flex-shrink: 0;
+}
+.header .logo { font-weight: 700; font-size: 16px; color: var(--accent); }
+.header .logo span { color: var(--text-muted); font-weight: 400; font-size: 12px; margin-left: 8px; }
+.header .actions { display: flex; gap: 8px; align-items: center; }
+
+/* Tabs */
+.tabs {
+  display: flex; gap: 0; background: var(--bg-secondary);
+  border-bottom: 1px solid var(--border); flex-shrink: 0;
+}
+.tab {
+  padding: 8px 20px; cursor: pointer; font-size: 13px;
+  color: var(--text-muted); border-bottom: 2px solid transparent;
+  transition: all 0.15s;
+}
+.tab:hover { color: var(--text-secondary); background: var(--bg-hover); }
+.tab.active { color: var(--accent); border-bottom-color: var(--accent); }
+
+/* Toolbar */
+.toolbar {
+  display: flex; align-items: center; gap: 8px;
+  padding: 8px 16px; background: var(--bg-secondary);
+  border-bottom: 1px solid var(--border); flex-shrink: 0;
+}
+.toolbar input, .toolbar select {
+  background: var(--bg-tertiary); border: 1px solid var(--border);
+  color: var(--text-primary); padding: 5px 10px; border-radius: var(--radius);
+  font-size: 12px; outline: none;
+}
+.toolbar input:focus { border-color: var(--accent); }
+.toolbar input.search { flex: 1; min-width: 200px; }
+.toolbar .count { color: var(--text-muted); font-size: 12px; margin-left: auto; }
+
+/* Buttons */
+.btn {
+  padding: 5px 12px; border-radius: var(--radius); border: 1px solid var(--border);
+  background: var(--bg-tertiary); color: var(--text-primary); cursor: pointer;
+  font-size: 12px; transition: all 0.15s; white-space: nowrap;
+}
+.btn:hover { background: var(--bg-hover); }
+.btn.primary { background: var(--accent); color: #fff; border-color: var(--accent); }
+.btn.primary:hover { background: var(--accent-hover); }
+.btn.danger { color: var(--error); border-color: var(--error); }
+.btn.danger:hover { background: var(--error); color: #fff; }
+
+/* Main content area */
+.main { display: flex; flex: 1; overflow: hidden; }
+
+/* Request list */
+.request-list { flex: 1; overflow-y: auto; min-width: 0; }
+.request-list table {
+  width: 100%; border-collapse: collapse; font-size: 12px;
+  table-layout: fixed;
+}
+.request-list th {
+  position: sticky; top: 0; background: var(--bg-tertiary);
+  padding: 6px 10px; text-align: left; font-weight: 600;
+  color: var(--text-muted); font-size: 11px; text-transform: uppercase;
+  border-bottom: 1px solid var(--border); z-index: 1;
+}
+.request-list td {
+  padding: 5px 10px; border-bottom: 1px solid var(--border);
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.request-list tr { cursor: pointer; }
+.request-list tr:hover td { background: var(--bg-hover); }
+.request-list tr.selected td { background: var(--bg-tertiary); }
+.request-list .col-status { width: 50px; }
+.request-list .col-method { width: 60px; }
+.request-list .col-host { width: 180px; }
+.request-list .col-path { width: auto; }
+.request-list .col-type { width: 120px; }
+.request-list .col-size { width: 70px; text-align: right; }
+.request-list .col-time { width: 70px; text-align: right; }
+.request-list .col-ts { width: 75px; }
+
+.method { font-weight: 600; font-family: var(--font-mono); font-size: 11px; }
+.method-GET { color: var(--success); }
+.method-POST { color: var(--accent); }
+.method-PUT { color: var(--warning); }
+.method-DELETE { color: var(--error); }
+.method-PATCH { color: #bb9af7; }
+
+.status { font-family: var(--font-mono); font-weight: 600; font-size: 11px; }
+.status-2xx { color: var(--success); }
+.status-3xx { color: var(--info); }
+.status-4xx { color: var(--warning); }
+.status-5xx { color: var(--error); }
+
+/* Resize handle */
+.resize-handle {
+  width: 5px; cursor: col-resize; background: var(--border);
+  flex-shrink: 0; display: none; position: relative; z-index: 2;
+  transition: background 0.15s;
+}
+.resize-handle:hover, .resize-handle.active { background: var(--accent); }
+.resize-handle.visible { display: block; }
+
+/* Detail panel */
+.detail-panel {
+  width: 480px; min-width: 280px; max-width: 80vw;
+  border-left: none; background: var(--bg-secondary);
+  overflow-y: auto; flex-shrink: 0; display: none;
+}
+.detail-panel.open { display: block; }
+
+.detail-header {
+  display: flex; align-items: center; justify-content: space-between;
+  padding: 10px 14px; border-bottom: 1px solid var(--border);
+  position: sticky; top: 0; background: var(--bg-secondary); z-index: 1;
+}
+.detail-header h3 { font-size: 13px; }
+
+.detail-tabs { display: flex; gap: 0; border-bottom: 1px solid var(--border); }
+.detail-tab {
+  padding: 6px 14px; font-size: 12px; cursor: pointer;
+  color: var(--text-muted); border-bottom: 2px solid transparent;
+}
+.detail-tab:hover { color: var(--text-secondary); }
+.detail-tab.active { color: var(--accent); border-bottom-color: var(--accent); }
+
+.detail-content { padding: 12px 14px; }
+.detail-section { margin-bottom: 16px; }
+.detail-section h4 {
+  font-size: 11px; text-transform: uppercase; color: var(--text-muted);
+  margin-bottom: 6px; letter-spacing: 0.5px;
+}
+.detail-section pre {
+  background: var(--bg-primary); border: 1px solid var(--border);
+  border-radius: var(--radius); padding: 10px; font-size: 12px;
+  font-family: var(--font-mono); overflow-x: auto; white-space: pre-wrap;
+  word-break: break-all; color: var(--text-secondary); max-height: 400px;
+  overflow-y: auto; line-height: 1.5;
+}
+.header-row { display: flex; padding: 2px 0; font-size: 12px; font-family: var(--font-mono); }
+.header-key { color: var(--accent); min-width: 140px; flex-shrink: 0; }
+.header-val { color: var(--text-secondary); word-break: break-all; }
+
+/* Stats panel */
+.stats-panel { padding: 20px; overflow-y: auto; display: none; }
+.stats-panel.active { display: block; flex: 1; }
+.stats-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 16px; }
+.stat-card {
+  background: var(--bg-secondary); border: 1px solid var(--border);
+  border-radius: var(--radius); padding: 16px;
+}
+.stat-card h4 { font-size: 12px; color: var(--text-muted); margin-bottom: 12px; text-transform: uppercase; }
+.stat-card .value { font-size: 28px; font-weight: 700; color: var(--accent); }
+.stat-card .sub { font-size: 12px; color: var(--text-muted); margin-top: 4px; }
+.stat-bar { display: flex; align-items: center; gap: 8px; margin: 4px 0; font-size: 12px; }
+.stat-bar .label { min-width: 100px; color: var(--text-secondary); }
+.stat-bar .bar {
+  flex: 1; height: 18px; background: var(--bg-tertiary); border-radius: 3px;
+  overflow: hidden; position: relative;
+}
+.stat-bar .bar-fill {
+  height: 100%; border-radius: 3px; transition: width 0.3s;
+  display: flex; align-items: center; padding-left: 6px;
+  font-size: 10px; color: #fff; font-weight: 600;
+}
+.stat-bar .count { min-width: 40px; text-align: right; color: var(--text-muted); font-family: var(--font-mono); }
+
+/* Compare panel */
+.compare-panel { padding: 20px; overflow-y: auto; display: none; }
+.compare-panel.active { display: block; flex: 1; }
+.compare-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+.compare-col { background: var(--bg-secondary); border: 1px solid var(--border); border-radius: var(--radius); padding: 14px; overflow: auto; }
+.compare-col h4 { font-size: 12px; color: var(--text-muted); margin-bottom: 8px; }
+
+.diff-add { background: rgba(158, 206, 106, 0.15); }
+.diff-del { background: rgba(247, 118, 142, 0.15); }
+
+/* Session panel */
+.session-panel { padding: 20px; overflow-y: auto; display: none; }
+.session-panel.active { display: block; flex: 1; }
+
+/* WS indicator */
+.ws-badge {
+  display: inline-block; padding: 1px 5px; border-radius: 3px;
+  background: #bb9af7; color: #1a1b26; font-size: 10px; font-weight: 700;
+}
+
+/* Toast */
+.toast {
+  position: fixed; bottom: 20px; right: 20px; padding: 10px 16px;
+  background: var(--bg-tertiary); border: 1px solid var(--border);
+  border-radius: var(--radius); color: var(--text-primary);
+  font-size: 13px; box-shadow: var(--shadow); z-index: 9999;
+  animation: slideIn 0.3s ease; transition: opacity 0.3s;
+}
+@keyframes slideIn { from { transform: translateY(20px); opacity: 0; } }
+
+/* Connection indicator */
+.conn-dot {
+  width: 8px; height: 8px; border-radius: 50%;
+  display: inline-block; margin-right: 4px;
+}
+.conn-dot.connected { background: var(--success); }
+.conn-dot.disconnected { background: var(--error); }
+
+/* Timing bar */
+.timing-bar {
+  display: flex; height: 20px; border-radius: 3px; overflow: hidden; margin: 8px 0;
+}
+.timing-segment {
+  height: 100%; display: flex; align-items: center; justify-content: center;
+  font-size: 10px; color: #fff; font-weight: 600; min-width: 20px;
+}
+
+/* Scrollbar */
+::-webkit-scrollbar { width: 6px; height: 6px; }
+::-webkit-scrollbar-track { background: transparent; }
+::-webkit-scrollbar-thumb { background: var(--border); border-radius: 3px; }
+::-webkit-scrollbar-thumb:hover { background: var(--text-muted); }
+</style>
+</head>
+<body>
+<div class="app" id="app">
+  <div class="header">
+    <div class="logo">Go-Shark <span>v0.1.0</span></div>
+    <div class="actions">
+      <span><span class="conn-dot" id="connDot"></span><span id="connText" style="font-size:11px;color:var(--text-muted)"></span></span>
+      <button class="btn danger" onclick="clearRecords()">清空</button>
+      <button class="btn" onclick="exportHAR()">导出 HAR</button>
+      <button class="btn" onclick="toggleTheme()">主题</button>
+    </div>
+  </div>
+
+  <div class="tabs">
+    <div class="tab active" data-tab="traffic" onclick="switchTab('traffic')">流量</div>
+    <div class="tab" data-tab="stats" onclick="switchTab('stats')">统计</div>
+    <div class="tab" data-tab="compare" onclick="switchTab('compare')">对比</div>
+  </div>
+
+  <div class="toolbar" id="trafficToolbar">
+    <input type="text" class="search" placeholder="搜索 URL、域名、路径..." id="searchInput" oninput="filterRecords()">
+    <select id="methodFilter" onchange="filterRecords()">
+      <option value="">所有方法</option>
+      <option>GET</option><option>POST</option><option>PUT</option><option>DELETE</option><option>PATCH</option><option>OPTIONS</option><option>HEAD</option>
+    </select>
+    <select id="statusFilter" onchange="filterRecords()">
+      <option value="">所有状态</option>
+      <option value="2">2xx</option><option value="3">3xx</option><option value="4">4xx</option><option value="5">5xx</option>
+    </select>
+    <select id="typeFilter" onchange="filterRecords()">
+      <option value="">所有类型</option>
+      <option value="json">JSON</option>
+      <option value="html">HTML</option>
+      <option value="javascript">JS</option>
+      <option value="css">CSS</option>
+      <option value="image">图片</option>
+      <option value="font">字体</option>
+      <option value="xml">XML</option>
+      <option value="text">文本</option>
+      <option value="other">其他</option>
+    </select>
+    <span class="count" id="recordCount">0 条请求</span>
+  </div>
+
+  <!-- Traffic view -->
+  <div class="main" id="trafficView">
+    <div class="request-list" id="requestList">
+      <table>
+        <thead>
+          <tr>
+            <th class="col-status">状态</th>
+            <th class="col-method">方法</th>
+            <th class="col-host">域名</th>
+            <th class="col-path">路径</th>
+            <th class="col-type">类型</th>
+            <th class="col-size">大小</th>
+            <th class="col-time">耗时</th>
+            <th class="col-ts">时间</th>
+          </tr>
+        </thead>
+        <tbody id="requestBody"></tbody>
+      </table>
+    </div>
+    <div class="resize-handle" id="resizeHandle"></div>
+    <div class="detail-panel" id="detailPanel">
+      <div class="detail-header">
+        <h3 id="detailTitle">请求详情</h3>
+        <div style="display:flex;gap:6px;">
+          <button class="btn" onclick="replayRequest()">重放</button>
+          <button class="btn" onclick="copyCurl()">cURL</button>
+          <button class="btn" onclick="addToCompare()">对比</button>
+          <button class="btn" onclick="closeDetail()">&times;</button>
+        </div>
+      </div>
+      <div class="detail-tabs">
+        <div class="detail-tab active" data-dtab="headers" onclick="switchDetailTab('headers')">概览</div>
+        <div class="detail-tab" data-dtab="request" onclick="switchDetailTab('request')">请求</div>
+        <div class="detail-tab" data-dtab="response" onclick="switchDetailTab('response')">响应</div>
+        <div class="detail-tab" data-dtab="timing" onclick="switchDetailTab('timing')">耗时</div>
+      </div>
+      <div class="detail-content" id="detailContent"></div>
+    </div>
+  </div>
+
+  <!-- Stats view -->
+  <div class="stats-panel" id="statsView"></div>
+
+  <!-- Compare view -->
+  <div class="compare-panel" id="compareView">
+    <div style="margin-bottom:12px;display:flex;gap:8px;align-items:center;">
+      <span style="font-size:13px;color:var(--text-muted);">从流量页签中选择两个请求进行对比，在请求详情中点击"对比"按钮添加。</span>
+      <button class="btn" onclick="clearCompare()">清除选择</button>
+    </div>
+    <div class="compare-grid" id="compareGrid"></div>
+  </div>
+</div>
+
+<script>
+const API_BASE = location.origin;
+const WS_URL = `ws://${location.host}/ws`;
+
+let records = [];
+let filteredRecords = [];
+let selectedRecord = null;
+let currentTab = 'traffic';
+let currentDetailTab = 'headers';
+let compareItems = [];
+let ws = null;
+
+// --- WebSocket ---
+function connectWS() {
+  ws = new WebSocket(WS_URL);
+  ws.onopen = () => { setConnStatus(true); };
+  ws.onclose = () => { setConnStatus(false); setTimeout(connectWS, 2000); };
+  ws.onerror = () => { ws.close(); };
+  ws.onmessage = (e) => {
+    try {
+      const msg = JSON.parse(e.data);
+      if (msg.type === 'wsFrame') {
+        const rec = records.find(r => r.id === msg.recordId);
+        if (rec) {
+          if (!rec.wsFrames) rec.wsFrames = [];
+          rec.wsFrames.push(msg.frame);
+          if (selectedRecord && selectedRecord.id === msg.recordId && currentDetailTab === 'response') {
+            renderDetailContent();
+          }
+        }
+      } else {
+        records.unshift(msg);
+        filterRecords();
+        if (currentTab === 'stats') renderStats();
+      }
+    } catch(err) { console.error('WS parse error:', err); }
+  };
+}
+
+function setConnStatus(connected) {
+  const dot = document.getElementById('connDot');
+  const text = document.getElementById('connText');
+  dot.className = 'conn-dot ' + (connected ? 'connected' : 'disconnected');
+  text.textContent = connected ? '已连接' : '重连中...';
+}
+
+// --- Data ---
+async function loadRecords() {
+  try {
+    const res = await fetch(`${API_BASE}/api/records?limit=1000`);
+    const data = await res.json();
+    if (data.records) {
+      records = data.records.reverse();
+      filterRecords();
+    }
+  } catch(err) { console.error('Load records error:', err); }
+}
+
+function filterRecords() {
+  const search = document.getElementById('searchInput').value.toLowerCase();
+  const method = document.getElementById('methodFilter').value;
+  const status = document.getElementById('statusFilter').value;
+  const typeVal = document.getElementById('typeFilter').value;
+
+  filteredRecords = records.filter(r => {
+    if (method && r.method !== method) return false;
+    if (status && !String(r.statusCode).startsWith(status)) return false;
+    if (typeVal && !matchResourceType(r, typeVal)) return false;
+    if (search) {
+      const target = (r.url + r.host + r.path + r.method).toLowerCase();
+      if (!target.includes(search)) return false;
+    }
+    return true;
+  });
+
+  document.getElementById('recordCount').textContent = `${filteredRecords.length} / ${records.length} 条请求`;
+  renderRequestList();
+}
+
+function getResponseContentType(r) {
+  if (!r.respHeaders) return '';
+  return ((r.respHeaders['Content-Type'] || r.respHeaders['content-type'] || [''])[0] || '').toLowerCase();
+}
+
+function matchResourceType(r, type) {
+  const ct = getResponseContentType(r);
+  switch (type) {
+    case 'json': return ct.includes('json');
+    case 'html': return ct.includes('html');
+    case 'javascript': return ct.includes('javascript') || ct.includes('ecmascript');
+    case 'css': return ct.includes('css');
+    case 'image': return ct.startsWith('image/');
+    case 'font': return ct.includes('font') || ct.includes('woff') || ct.includes('ttf') || ct.includes('otf');
+    case 'xml': return ct.includes('xml') && !ct.includes('html');
+    case 'text': return ct.startsWith('text/') && !ct.includes('html') && !ct.includes('css') && !ct.includes('javascript');
+    case 'other':
+      return !ct.includes('json') && !ct.includes('html') && !ct.includes('javascript') &&
+             !ct.includes('ecmascript') && !ct.includes('css') && !ct.startsWith('image/') &&
+             !ct.includes('font') && !ct.includes('xml');
+    default: return true;
+  }
+}
+
+async function clearRecords() {
+  await fetch(`${API_BASE}/api/clear`, { method: 'POST' });
+  records = [];
+  filteredRecords = [];
+  selectedRecord = null;
+  renderRequestList();
+  closeDetail();
+  showToast('记录已清空');
+}
+
+// --- Render ---
+function renderRequestList() {
+  const tbody = document.getElementById('requestBody');
+  const html = filteredRecords.map(r => {
+    const statusClass = r.statusCode >= 500 ? 'status-5xx' : r.statusCode >= 400 ? 'status-4xx' : r.statusCode >= 300 ? 'status-3xx' : 'status-2xx';
+    const ct = (r.respHeaders && (r.respHeaders['Content-Type'] || r.respHeaders['content-type']) || [''])[0] || '';
+    const shortCt = ct.split(';')[0].replace('application/', '').replace('text/', '');
+    const isWS = r.isWebSocket;
+    const ts = r.timestamp ? new Date(r.timestamp).toLocaleTimeString() : '';
+    return `<tr onclick="selectRecord('${r.id}')" class="${selectedRecord && selectedRecord.id === r.id ? 'selected' : ''}">
+      <td class="col-status"><span class="status ${statusClass}">${isWS ? '<span class="ws-badge">WS' + (r.wsFrames && r.wsFrames.length ? ' <small>' + r.wsFrames.length + '</small>' : '') + '</span>' : (r.statusCode || '-')}</span></td>
+      <td class="col-method"><span class="method method-${r.method}">${r.method || (isWS ? 'WS' : '-')}</span></td>
+      <td class="col-host">${esc(r.host)}</td>
+      <td class="col-path" title="${esc(r.url)}">${esc(r.path || r.url)}</td>
+      <td class="col-type" title="${esc(ct)}">${esc(shortCt)}</td>
+      <td class="col-size">${formatSize(r.respSize || 0)}</td>
+      <td class="col-time">${r.duration ? formatDuration(r.duration) : '-'}</td>
+      <td class="col-ts">${ts}</td>
+    </tr>`;
+  }).join('');
+  tbody.innerHTML = html;
+}
+
+function selectRecord(id) {
+  selectedRecord = records.find(r => r.id === id) || filteredRecords.find(r => r.id === id);
+  if (!selectedRecord) return;
+  document.getElementById('detailPanel').classList.add('open');
+  document.getElementById('resizeHandle').classList.add('visible');
+  document.getElementById('detailTitle').textContent = `${selectedRecord.method} ${selectedRecord.host}${selectedRecord.path || ''}`;
+  renderRequestList();
+  renderDetailContent();
+}
+
+function closeDetail() {
+  document.getElementById('detailPanel').classList.remove('open');
+  document.getElementById('resizeHandle').classList.remove('visible');
+  selectedRecord = null;
+  renderRequestList();
+}
+
+function renderDetailContent() {
+  if (!selectedRecord) return;
+  const el = document.getElementById('detailContent');
+  const r = selectedRecord;
+  const noBody = ['GET', 'HEAD', 'OPTIONS', 'DELETE'];
+
+  switch (currentDetailTab) {
+    case 'headers':
+      el.innerHTML = `
+        <div class="detail-section"><h4>基本信息</h4>
+          <div class="header-row"><span class="header-key">URL</span><span class="header-val">${esc(r.url)}</span></div>
+          <div class="header-row"><span class="header-key">方法</span><span class="header-val">${esc(r.method)}</span></div>
+          <div class="header-row"><span class="header-key">状态码</span><span class="header-val">${r.statusCode || '-'}</span></div>
+          <div class="header-row"><span class="header-key">协议</span><span class="header-val">${esc(r.protocol)}</span></div>
+          ${r.tlsVersion ? `<div class="header-row"><span class="header-key">TLS 版本</span><span class="header-val">${esc(r.tlsVersion)}</span></div>` : ''}
+          <div class="header-row"><span class="header-key">耗时</span><span class="header-val">${r.duration ? formatDuration(r.duration) : '-'}</span></div>
+          <div class="header-row"><span class="header-key">请求大小</span><span class="header-val">${formatSize(r.reqSize || 0)}</span></div>
+          <div class="header-row"><span class="header-key">响应大小</span><span class="header-val">${formatSize(r.respSize || 0)}</span></div>
+        </div>`;
+      break;
+    case 'request':
+      let reqHtml = '';
+      if (r.queryParams && Object.keys(r.queryParams).length) {
+        reqHtml += `<div class="detail-section"><h4>查询参数</h4>${renderKV(r.queryParams)}</div>`;
+      }
+      reqHtml += `<div class="detail-section"><h4>请求头</h4>${renderHeaders(r.reqHeaders)}</div>`;
+      if (r.reqBody) {
+        reqHtml += `<div class="detail-section"><h4>请求体 (${formatSize(r.reqSize || 0)})</h4>
+          <pre>${formatBody(r.reqBody, getContentType(r.reqHeaders))}</pre></div>`;
+      } else {
+        const hint = noBody.includes(r.method) ? `${r.method} 请求通常无请求体` : '无请求体';
+        reqHtml += `<div class="detail-section"><h4>请求体 (${formatSize(r.reqSize || 0)})</h4>
+          <pre><i style="color:var(--text-muted)">${hint}</i></pre></div>`;
+      }
+      el.innerHTML = reqHtml;
+      break;
+    case 'response':
+      if (r.isWebSocket && r.wsFrames && r.wsFrames.length > 0) {
+        const opcodeNames = { 1: 'TEXT', 2: 'BINARY', 8: 'CLOSE', 9: 'PING', 10: 'PONG' };
+        el.innerHTML = `<div class="detail-section"><h4>WEBSOCKET 帧</h4>` +
+          r.wsFrames.map(f => {
+            const isSend = f.direction === 'send';
+            const arrow = isSend ? '↑' : '↓';
+            const color = isSend ? 'var(--accent)' : 'var(--success)';
+            const opName = opcodeNames[f.opcode] || 'OP:' + f.opcode;
+            const payload = decodePayload(f.payload);
+            let formattedPayload = esc(payload);
+            try {
+              const parsed = JSON.parse(payload);
+              formattedPayload = esc(JSON.stringify(parsed, null, 2));
+            } catch(e) {}
+            return `<div style="margin:4px 0;padding:8px;background:var(--bg-primary);border-radius:4px;font-size:12px;font-family:var(--font-mono);">
+              <div style="display:flex;align-items:center;gap:8px;margin-bottom:4px;">
+                <span style="color:${color};font-weight:600">${arrow} ${f.direction}</span>
+                <span style="color:var(--text-muted);font-size:11px">${opName}</span>
+                <span style="color:var(--text-muted);font-size:11px;margin-left:auto">${f.size}B</span>
+              </div>
+              <pre style="margin:0;border:0;padding:4px;max-height:200px;overflow-y:auto">${formattedPayload}</pre>
+            </div>`;
+          }).join('') + '</div>';
+      } else {
+        let respHtml = '';
+        respHtml += `<div class="detail-section"><h4>响应头</h4>${renderHeaders(r.respHeaders)}</div>`;
+        if (r.respBody) {
+          respHtml += `<div class="detail-section"><h4>响应体 (${formatSize(r.respSize || 0)})</h4>
+            <pre>${formatBody(r.respBody, getContentType(r.respHeaders))}</pre></div>`;
+        } else {
+          let emptyHint = '无响应体';
+          if (r.statusCode === 304) emptyHint = '304 Not Modified — 浏览器使用缓存内容';
+          else if (r.statusCode === 204) emptyHint = '204 No Content';
+          else if (r.statusCode === 101) emptyHint = '101 协议切换 (WebSocket)';
+          respHtml += `<div class="detail-section"><h4>响应体 (${formatSize(r.respSize || 0)})</h4>
+            <pre><i style="color:var(--text-muted)">${emptyHint}</i></pre></div>`;
+        }
+        el.innerHTML = respHtml;
+      }
+      break;
+    case 'timing':
+      el.innerHTML = `
+        <div class="detail-section"><h4>耗时分析</h4>
+          <div class="timing-bar">
+            <div class="timing-segment" style="flex:1;background:var(--accent);">${formatDuration(r.duration)}</div>
+          </div>
+          <div class="header-row"><span class="header-key">总耗时</span><span class="header-val">${formatDuration(r.duration)}</span></div>
+          <div class="header-row"><span class="header-key">请求大小</span><span class="header-val">${formatSize(r.reqSize || 0)}</span></div>
+          <div class="header-row"><span class="header-key">响应大小</span><span class="header-val">${formatSize(r.respSize || 0)}</span></div>
+        </div>`;
+      break;
+  }
+}
+
+function renderHeaders(headers) {
+  if (!headers || typeof headers !== 'object') return '<i style="color:var(--text-muted)">无</i>';
+  return Object.entries(headers).map(([k, v]) =>
+    `<div class="header-row"><span class="header-key">${esc(k)}</span><span class="header-val">${esc(Array.isArray(v) ? v.join(', ') : String(v))}</span></div>`
+  ).join('');
+}
+
+function renderKV(obj) {
+  return Object.entries(obj).map(([k, v]) =>
+    `<div class="header-row"><span class="header-key">${esc(k)}</span><span class="header-val">${esc(v)}</span></div>`
+  ).join('');
+}
+
+// --- Stats ---
+async function renderStats() {
+  try {
+    const res = await fetch(`${API_BASE}/api/stats`);
+    const stats = await res.json();
+    const el = document.getElementById('statsView');
+    el.innerHTML = `<div class="stats-grid">
+      <div class="stat-card"><h4>总请求数</h4><div class="value">${stats.totalRequests}</div>
+        <div class="sub">总流量: ${formatSize(stats.totalBytes || 0)}</div></div>
+      <div class="stat-card"><h4>平均耗时</h4><div class="value">${stats.avgDurationMs ? stats.avgDurationMs.toFixed(0) + 'ms' : '-'}</div>
+        <div class="sub">最大: ${stats.maxDurationMs ? stats.maxDurationMs.toFixed(0) + 'ms' : '-'}</div></div>
+      <div class="stat-card"><h4>请求方法</h4>${renderStatBars(stats.methodCounts, methodColors)}</div>
+      <div class="stat-card"><h4>状态码</h4>${renderStatBars(stats.statusCounts, statusColors)}</div>
+      <div class="stat-card"><h4>耗时分布</h4>${renderStatBars(stats.durationBuckets, durationColors)}</div>
+      <div class="stat-card"><h4>热门域名</h4>${renderStatBars(topN(stats.hostCounts, 10), {})}</div>
+      <div class="stat-card"><h4>协议分布</h4>${renderStatBars(stats.protocolCounts, protocolColors)}</div>
+    </div>`;
+  } catch(err) { console.error('Stats error:', err); }
+}
+
+const methodColors = { GET: '#9ece6a', POST: '#7aa2f7', PUT: '#e0af68', DELETE: '#f7768e', PATCH: '#bb9af7' };
+const statusColors = { 200: '#9ece6a', 201: '#9ece6a', 204: '#9ece6a', 301: '#7dcfff', 302: '#7dcfff', 304: '#7dcfff', 400: '#e0af68', 401: '#e0af68', 403: '#e0af68', 404: '#e0af68', 500: '#f7768e', 502: '#f7768e', 503: '#f7768e' };
+const durationColors = { '<100ms': '#9ece6a', '100-500ms': '#7aa2f7', '500ms-1s': '#e0af68', '1-5s': '#f7768e', '>5s': '#db4b4b' };
+const protocolColors = { http: '#7dcfff', https: '#9ece6a', ws: '#bb9af7', wss: '#e0af68' };
+
+function renderStatBars(counts, colors) {
+  if (!counts || !Object.keys(counts).length) return '<i style="color:var(--text-muted)">暂无数据</i>';
+  const max = Math.max(...Object.values(counts));
+  return Object.entries(counts).sort((a,b) => b[1]-a[1]).map(([k, v]) => {
+    const pct = max > 0 ? (v / max * 100) : 0;
+    const color = colors[k] || colors[Number(k)] || 'var(--accent)';
+    return `<div class="stat-bar"><span class="label">${esc(String(k))}</span>
+      <div class="bar"><div class="bar-fill" style="width:${pct}%;background:${color}">${v}</div></div>
+      <span class="count">${v}</span></div>`;
+  }).join('');
+}
+
+function topN(obj, n) {
+  if (!obj) return {};
+  return Object.fromEntries(Object.entries(obj).sort((a,b) => b[1]-a[1]).slice(0, n));
+}
+
+// --- Compare ---
+function addToCompare() {
+  if (!selectedRecord) return;
+  if (compareItems.length >= 2) compareItems.shift();
+  if (!compareItems.find(c => c.id === selectedRecord.id)) {
+    compareItems.push(selectedRecord);
+  }
+  showToast(`已添加到对比 (${compareItems.length}/2)`);
+  renderCompare();
+}
+
+function clearCompare() { compareItems = []; renderCompare(); }
+
+function renderCompare() {
+  const grid = document.getElementById('compareGrid');
+  if (compareItems.length < 2) {
+    grid.innerHTML = compareItems.map((r, i) =>
+      `<div class="compare-col"><h4>请求 ${i+1}: ${esc(r.method)} ${esc(r.path)}</h4>
+        <pre>${JSON.stringify(summarizeRecord(r), null, 2)}</pre></div>`
+    ).join('') + (compareItems.length < 2 ? '<div class="compare-col" style="display:flex;align-items:center;justify-content:center;color:var(--text-muted)">请选择另一个请求...</div>' : '');
+    return;
+  }
+
+  const a = summarizeRecord(compareItems[0]);
+  const b = summarizeRecord(compareItems[1]);
+  grid.innerHTML = `
+    <div class="compare-col"><h4>请求 A: ${esc(compareItems[0].method)} ${esc(compareItems[0].path)}</h4>
+      <pre>${renderDiff(JSON.stringify(a, null, 2), JSON.stringify(b, null, 2), 'a')}</pre></div>
+    <div class="compare-col"><h4>请求 B: ${esc(compareItems[1].method)} ${esc(compareItems[1].path)}</h4>
+      <pre>${renderDiff(JSON.stringify(a, null, 2), JSON.stringify(b, null, 2), 'b')}</pre></div>`;
+}
+
+function summarizeRecord(r) {
+  return {
+    method: r.method, url: r.url, status: r.statusCode, protocol: r.protocol,
+    reqHeaders: r.reqHeaders, respHeaders: r.respHeaders,
+    reqBody: r.reqBody ? tryParseJSON(r.reqBody) : null,
+    respBody: r.respBody ? tryParseJSON(r.respBody) : null,
+    duration: formatDuration(r.duration), size: formatSize(r.respSize || 0),
+  };
+}
+
+function renderDiff(textA, textB, side) {
+  const linesA = textA.split('\n');
+  const linesB = textB.split('\n');
+  const lines = side === 'a' ? linesA : linesB;
+  const other = side === 'a' ? linesB : linesA;
+  return lines.map((line, i) => {
+    const otherLine = other[i] || '';
+    if (line !== otherLine) {
+      return `<span class="${side === 'a' ? 'diff-del' : 'diff-add'}">${esc(line)}</span>`;
+    }
+    return esc(line);
+  }).join('\n');
+}
+
+// --- Actions ---
+async function replayRequest() {
+  if (!selectedRecord) return;
+  try {
+    const res = await fetch(`${API_BASE}/api/replay/${selectedRecord.id}`, { method: 'POST' });
+    const data = await res.json();
+    showToast(`重放完成: ${data.statusCode}`);
+  } catch(err) { showToast('重放失败: ' + err.message); }
+}
+
+async function copyCurl() {
+  if (!selectedRecord) return;
+  try {
+    const res = await fetch(`${API_BASE}/api/export/curl/${selectedRecord.id}`);
+    const text = await res.text();
+    await navigator.clipboard.writeText(text);
+    showToast('cURL 已复制到剪贴板');
+  } catch(err) { showToast('复制失败: ' + err.message); }
+}
+
+async function exportHAR() {
+  try {
+    const res = await fetch(`${API_BASE}/api/export/har`);
+    const blob = await res.blob();
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url; a.download = 'go-shark-export.har'; a.click();
+    URL.revokeObjectURL(url);
+    showToast('HAR 已导出');
+  } catch(err) { showToast('导出失败: ' + err.message); }
+}
+
+// --- Tab switching ---
+function switchTab(tab) {
+  currentTab = tab;
+  document.querySelectorAll('.tab').forEach(t => t.classList.toggle('active', t.dataset.tab === tab));
+  document.getElementById('trafficView').style.display = tab === 'traffic' ? 'flex' : 'none';
+  document.getElementById('trafficToolbar').style.display = tab === 'traffic' ? 'flex' : 'none';
+  document.getElementById('statsView').className = 'stats-panel' + (tab === 'stats' ? ' active' : '');
+  document.getElementById('compareView').className = 'compare-panel' + (tab === 'compare' ? ' active' : '');
+  if (tab === 'stats') renderStats();
+  if (tab === 'compare') renderCompare();
+}
+
+function switchDetailTab(tab) {
+  currentDetailTab = tab;
+  document.querySelectorAll('.detail-tab').forEach(t => t.classList.toggle('active', t.dataset.dtab === tab));
+  renderDetailContent();
+}
+
+function toggleTheme() {
+  const html = document.documentElement;
+  html.dataset.theme = html.dataset.theme === 'dark' ? 'light' : 'dark';
+}
+
+// --- Helpers ---
+function formatSize(bytes) {
+  if (bytes >= 1024*1024) return (bytes/1024/1024).toFixed(1) + 'MB';
+  if (bytes >= 1024) return (bytes/1024).toFixed(1) + 'KB';
+  return bytes + 'B';
+}
+
+function formatDuration(d) {
+  if (!d) return '-';
+  if (typeof d === 'number') {
+    const ms = d / 1000000;
+    if (ms >= 1000) return (ms/1000).toFixed(2) + 's';
+    return ms.toFixed(0) + 'ms';
+  }
+  return String(d);
+}
+
+function esc(s) { if (!s) return ''; const d = document.createElement('div'); d.textContent = String(s); return d.innerHTML; }
+
+function getContentType(headers) {
+  if (!headers) return '';
+  return (headers['Content-Type'] || headers['content-type'] || [''])[0] || '';
+}
+
+function isBinaryContentType(ct) {
+  if (!ct) return false;
+  const lc = ct.toLowerCase();
+  if (lc.startsWith('image/') || lc.startsWith('audio/') || lc.startsWith('video/') || lc.startsWith('font/')) return true;
+  const binaryTypes = ['octet-stream', 'protobuf', 'grpc', 'wasm', '/zip', '/gzip', '/tar', '/pdf',
+    '/x-protobuf', '/x-google-protobuf', 'msgpack', 'avro', 'thrift', 'flatbuffers'];
+  return binaryTypes.some(t => lc.includes(t));
+}
+
+function hasBinaryContent(s) {
+  if (!s || s.length === 0) return false;
+  const sample = s.substring(0, Math.min(512, s.length));
+  let nonPrintable = 0;
+  for (let i = 0; i < sample.length; i++) {
+    const c = sample.charCodeAt(i);
+    if (c < 32 && c !== 9 && c !== 10 && c !== 13) nonPrintable++;
+  }
+  return nonPrintable / sample.length > 0.1;
+}
+
+function formatBody(body, ct) {
+  if (!body) return '';
+  const s = typeof body === 'string' ? body : String(body);
+
+  if (isBinaryContentType(ct) || hasBinaryContent(s)) {
+    const shortCt = ct ? ct.split(';')[0].trim() : '未知类型';
+    return `<i style="color:var(--text-muted)">[二进制内容] ${esc(shortCt)} (${formatSize(s.length)})</i>`;
+  }
+
+  if (ct && ct.includes('json')) {
+    try { return esc(JSON.stringify(JSON.parse(s), null, 2)); } catch(e) {}
+  }
+  return esc(s);
+}
+
+function tryParseJSON(s) {
+  try { return JSON.parse(s); } catch(e) { return s; }
+}
+
+function decodePayload(p) {
+  if (!p) return '';
+  return typeof p === 'string' ? p : String(p);
+}
+
+function showToast(msg) {
+  const t = document.createElement('div');
+  t.className = 'toast'; t.textContent = msg;
+  document.body.appendChild(t);
+  setTimeout(() => { t.style.opacity = '0'; setTimeout(() => t.remove(), 300); }, 2500);
+}
+
+// --- Resize handle ---
+(function initResize() {
+  const handle = document.getElementById('resizeHandle');
+  const panel = document.getElementById('detailPanel');
+  let startX, startW, dragging = false;
+
+  handle.addEventListener('mousedown', (e) => {
+    e.preventDefault();
+    dragging = true;
+    startX = e.clientX;
+    startW = panel.offsetWidth;
+    handle.classList.add('active');
+    document.body.style.cursor = 'col-resize';
+    document.body.style.userSelect = 'none';
+  });
+
+  document.addEventListener('mousemove', (e) => {
+    if (!dragging) return;
+    const delta = startX - e.clientX;
+    const newW = Math.max(280, Math.min(window.innerWidth * 0.8, startW + delta));
+    panel.style.width = newW + 'px';
+  });
+
+  document.addEventListener('mouseup', () => {
+    if (!dragging) return;
+    dragging = false;
+    handle.classList.remove('active');
+    document.body.style.cursor = '';
+    document.body.style.userSelect = '';
+  });
+})();
+
+// --- Init ---
+loadRecords();
+connectWS();
+</script>
+</body>
+</html>
