@@ -10,6 +10,7 @@
 - **WebSocket 捕获**: 自动识别 WebSocket 升级，捕获帧数据
 - **KeyLog 输出**: 兼容 Wireshark 的 NSS Key Log Format
 - **Web UI**: 内嵌 Web 分析界面（含浏览器标签图标），请求列表、统计图表、请求重放
+- **上游代理**: 支持 `--upstream-proxy`，链式代理 `浏览器 → go-shark → 上游代理 → 目标`，对需翻墙/内网代理的流量也能抓包
 - **跨平台**: macOS / Linux / Windows 单二进制文件
 
 ## 默认端口
@@ -86,6 +87,26 @@ go-shark start --data-dir ~/.go-shark-custom -p 18080 --web-port 19090 -v
 # CA 相关子命令同样支持：go-shark ca generate --data-dir ~/.go-shark-custom
 ```
 
+**通过上游代理转发（HTTP 代理）**
+
+适用于本身就需要代理才能访问的站点，go-shark 先做 MITM 解密抓包，再经上游代理出去。
+
+```bash
+go-shark start --upstream-proxy http://127.0.0.1:7890 -v
+```
+
+**通过上游代理转发（SOCKS5 代理）**
+
+```bash
+go-shark start --upstream-proxy socks5://127.0.0.1:1080 -v
+```
+
+**带认证的上游代理**
+
+```bash
+go-shark start --upstream-proxy http://user:pass@proxy.example.com:8080 -v
+```
+
 **关闭 Web UI**
 
 `--web-port 0` 时不启动 Web 服务（仅代理与落盘/控制台）。
@@ -106,6 +127,7 @@ go-shark start [flags]
   --max-body int        单条记录 body 上限 (默认 10MB)
   --data-dir string     CA 与数据目录 (默认 ~/.go-shark)
   --web-port int        Web UI 端口 (默认 19090)
+  --upstream-proxy string  上游代理 URL (http://host:port 或 socks5://host:port)
 
 go-shark ca generate           # 生成 CA
 go-shark ca install            # 安装到系统信任库（常需 sudo）
@@ -137,7 +159,8 @@ make build-all
 ## 架构
 
 ```
-客户端 → MITM Proxy → 目标服务器
+客户端 → go-shark (MITM Proxy) ─┬─→ 目标服务器        (直连模式)
+                                 └─→ 上游代理 → 目标   (--upstream-proxy 模式)
               ↓ (async channel)
          旁路分析引擎
          ├── 控制台输出

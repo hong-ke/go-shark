@@ -28,13 +28,15 @@ type Interceptor struct {
 	keyLogFile string
 	keyLog     io.Writer
 	keyLogMu   sync.Mutex
+	dialFunc   func(network, addr string) (net.Conn, error)
 }
 
-func NewInterceptor(caManager *ca.CA, pipeline *capture.Pipeline, keyLogFile string) *Interceptor {
+func NewInterceptor(caManager *ca.CA, pipeline *capture.Pipeline, keyLogFile string, dialFunc func(network, addr string) (net.Conn, error)) *Interceptor {
 	i := &Interceptor{
 		ca:         caManager,
 		pipeline:   pipeline,
 		keyLogFile: keyLogFile,
+		dialFunc:   dialFunc,
 	}
 	if keyLogFile != "" {
 		f, err := os.OpenFile(keyLogFile, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0600)
@@ -108,7 +110,7 @@ func (i *Interceptor) Intercept(clientConn net.Conn, br *bufio.Reader, hostname,
 		serverTLSConfig.KeyLogWriter = i.keyLog
 	}
 
-	serverConn, err := net.DialTimeout("tcp", targetAddr, 10*time.Second)
+	serverConn, err := i.dialFunc("tcp", targetAddr)
 	if err != nil {
 		if isTransientError(err) {
 			log.Printf("[go-shark] [WARN] dial server %s: %v", targetAddr, err)
@@ -133,7 +135,7 @@ func (i *Interceptor) Intercept(clientConn net.Conn, br *bufio.Reader, hostname,
 }
 
 func (i *Interceptor) relayPlain(clientConn net.Conn, br *bufio.Reader, targetAddr string) error {
-	serverConn, err := net.DialTimeout("tcp", targetAddr, 10*time.Second)
+	serverConn, err := i.dialFunc("tcp", targetAddr)
 	if err != nil {
 		return nil
 	}

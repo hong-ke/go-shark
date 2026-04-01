@@ -11,6 +11,7 @@ import (
 	"log"
 	"net"
 	"net/http"
+	"net/url"
 	"os"
 	"os/signal"
 	"strings"
@@ -28,6 +29,7 @@ type Server struct {
 	ca          *ca.CA
 	interceptor *mitm.Interceptor
 	pipeline    *capture.Pipeline
+	upstreamURL *url.URL
 }
 
 func NewServer(cfg Config, caManager *ca.CA) *Server {
@@ -50,7 +52,23 @@ func (s *Server) Run() error {
 	s.pipeline = pipeline
 	defer pipeline.Close()
 
-	s.interceptor = mitm.NewInterceptor(s.ca, s.pipeline, s.config.KeyLogFile)
+	dialFunc := defaultDialFunc
+	if s.config.UpstreamProxy != "" {
+		u, err := url.Parse(s.config.UpstreamProxy)
+		if err != nil {
+			return fmt.Errorf("parse upstream proxy URL: %w", err)
+		}
+		switch u.Scheme {
+		case "http", "https", "socks5":
+		default:
+			return fmt.Errorf("unsupported upstream proxy scheme %q (use http/https/socks5)", u.Scheme)
+		}
+		s.upstreamURL = u
+		dialFunc = newUpstreamDialFunc(u)
+		fmt.Printf("[go-shark] Upstream proxy: %s\n", s.config.UpstreamProxy)
+	}
+
+	s.interceptor = mitm.NewInterceptor(s.ca, s.pipeline, s.config.KeyLogFile, dialFunc)
 
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
@@ -167,6 +185,9 @@ func (s *Server) handleHTTP(clientConn net.Conn, req *http.Request, br *bufio.Re
 
 	transport := &http.Transport{
 		DisableKeepAlives: true,
+	}
+	if s.upstreamURL != nil {
+		transport.Proxy = http.ProxyURL(s.upstreamURL)
 	}
 	resp, err := transport.RoundTrip(proxyReq)
 	if err != nil {

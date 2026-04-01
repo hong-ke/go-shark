@@ -60,6 +60,7 @@ func newStartCmd() *cobra.Command {
 	cmd.Flags().Int64Var(&cfg.MaxBodySize, "max-body", 10*1024*1024, "Max body size to record (bytes)")
 	cmd.Flags().StringVar(&cfg.DataDir, "data-dir", defaultDataDir, "Data directory for CA certs and config")
 	cmd.Flags().IntVar(&cfg.WebPort, "web-port", 19090, "Web UI port")
+	cmd.Flags().StringVar(&cfg.UpstreamProxy, "upstream-proxy", "", "Upstream proxy URL (http://host:port or socks5://host:port)")
 
 	return cmd
 }
